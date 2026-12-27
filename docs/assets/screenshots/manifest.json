@@ -6,31 +6,31 @@
       "file": "overview.png",
       "width": 1080,
       "height": 2340,
-      "sha256": "7614cb42096463b59f0c882086723422308e166da49739e8f88bbe9ebba11761"
+      "sha256": "436a3bed0c9cda90a392897efc3c3dc0ac0089cfeb6ba9ad23d309b771cf4d3a"
     },
     {
       "file": "shelf.png",
       "width": 1080,
       "height": 2340,
-      "sha256": "d1cac09f8fa510648004edbf8dc3ad328e97919d55fe12898a62857b12a17711"
+      "sha256": "8dedf4fb9fa42e3ee9de57ff5616aa39ad436dd9d5cc95a0c6e6d064f1ac9341"
     },
     {
       "file": "controls.png",
       "width": 1080,
       "height": 2340,
-      "sha256": "83a696dd82240a44d3bd609159a6c90fa9b1571433ad6df74846995cd4419e4c"
+      "sha256": "f2dfc6eba0e77003676107507b878d811ddf0a43190d8d77daae8713d66433d0"
     },
     {
       "file": "interactions.png",
       "width": 1080,
       "height": 2340,
-      "sha256": "4819923fc90936820c66dbbf205b5ea81f3ae63861df72b2e4c824823c0cf1d0"
+      "sha256": "9dd68327ecefecf5619c5a8d55677d417af8c8f5a26c63ba6b97687ea782afa8"
     },
     {
       "file": "controls-full.png",
       "width": 1080,
       "height": 5200,
-      "sha256": "acee80dfb2bcfff806858e1608d73ab7ced554e866b78edce1d8a49363fcc758"
+      "sha256": "66ac52f11e4b70571c6b99ddaa6c96f3da0fcacc44b11818839ac0394e1a20cb"
     },
     {
       "file": "edge-handles.png",
@@ -42,7 +42,7 @@
       "file": "floating-shelf.png",
       "width": 1080,
       "height": 2340,
-      "sha256": "fa8987d59138fa1407edb121d34589d0db291eebad90a8d36e79a3300be80fdf"
+      "sha256": "7b25dbbd1b5261705cd588dadfae359a76e3a3c62945cc204fa245a2721c7af2"
     },
     {
       "file": "aurora-wave.png",
