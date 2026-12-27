@@ -16,6 +16,24 @@ val releaseSigningNames = listOf(
 val releaseSigningValues = releaseSigningNames.associateWith { providers.environmentVariable(it).orNull }
 val hasReleaseSigning = releaseSigningValues.values.all { !it.isNullOrBlank() }
 
+// Resolve the exact Robolectric SDK artifacts once using Gradle's verified dependency/cache path.
+// Keeping separate configurations avoids Gradle selecting only the newest SDK version.
+val robolectricSdkVersions = listOf(
+    "9-robolectric-4913185-2-i7",
+    "14-robolectric-10818077-i7",
+    "15-robolectric-12650502-i7"
+)
+val robolectricSdkJars = robolectricSdkVersions.map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version")
+    ).apply { isTransitive = false }
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdks")
+val stageRobolectricSdks by tasks.registering(Sync::class) {
+    robolectricSdkJars.forEach { from(it) }
+    into(robolectricSdkDir)
+}
+
 android {
     namespace = "com.vibe.stashdrop"
     compileSdk = 35
@@ -56,7 +74,15 @@ android {
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("production")
         }
     }
-    testOptions { unitTests.isReturnDefaultValues = true; unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.dependsOn(stageRobolectricSdks)
+            it.systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+            it.systemProperty("robolectric.offline", "true")
+        }
+    }
 }
 kapt { correctErrorTypes = true }
 dependencies {
