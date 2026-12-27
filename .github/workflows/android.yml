@@ -31,7 +31,9 @@ jobs:
           # The default package list includes the retired "tools" package, which current sdkmanager rejects.
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - name: Build debug APK and run checks
-        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:verifyPaparazziDebug :app:lintDebug
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Verify existing visual baselines in a separate invocation
+        run: ./gradlew :app:verifyPaparazziDebug
       - uses: actions/upload-artifact@v4
         with:
           name: StashDrop-debug-apk

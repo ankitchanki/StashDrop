@@ -35,7 +35,10 @@ required = ["STASHDROP_RELEASE_KEYSTORE", "STASHDROP_RELEASE_KEY_ALIAS", "STASHD
 missing = [name for name in required if not env.get(name)]
 if missing:
     raise SystemExit("Missing release signing variable names: " + ", ".join(missing))
-command = [str(root / "gradlew"), ":app:assembleRelease", ":app:bundleRelease"]
+gradle = str(root / "gradlew")
+subprocess.run([gradle, ":app:assembleRelease", ":app:bundleRelease"], cwd=root, env=env, check=True)
 if args.verify:
-    command += [":app:testDebugUnitTest", ":app:verifyPaparazziDebug", ":app:lintDebug", ":app:lintRelease"]
-subprocess.run(command, cwd=root, env=env, check=True)
+    # Separate normal unit tests and Paparazzi verification, mirroring the QA workflow.
+    # Paparazzi verification configures the shared debug unit-test task for its invocation.
+    subprocess.run([gradle, ":app:testDebugUnitTest", ":app:lintDebug", ":app:lintRelease"], cwd=root, env=env, check=True)
+    subprocess.run([gradle, ":app:verifyPaparazziDebug"], cwd=root, env=env, check=True)
