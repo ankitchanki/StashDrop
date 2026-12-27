@@ -359,7 +359,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
         root.setContent { StashDropTheme(settings.accent) { IosFanOutStashSheet(stash,stashApp.repository,::hideSheet,{ safely("Circle to Search",::launchSearch) },
             {items,whatsapp->runCatching { VisualLensBridge.share(this,stashApp.repository,items,whatsapp); if(!sheetPinned) hideSheet() }.onFailure { toast(it.message.orEmpty()) }},
             {item->lifecycleScope.launch(ui) { stashApp.repository.delete(item) }},
-            {view,items->safely("Dragging cards") { startGlobalDrag(host,view,items) }},compact=true,fromLeft=fromLeft,pinned=sheetPinned,onPinnedChange=::setSheetPinned,
+            {view,items->safely("Dragging cards") { startGlobalDrag(host,view,items) }},compact=true,fromLeft=fromLeft,pinned=sheetPinned,onPinnedChange=::updateSheetPinned,
             onBackActionChanged={ action-> if(sheet===host) sheetBackAction=action }) } }
         val metrics=resources.displayMetrics
         val panelWidth=minOf((296*density).toInt(),(metrics.widthPixels*.78f).toInt())
@@ -376,7 +376,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
             throw e
         }
     }
-    private fun setSheetPinned(pinned: Boolean) {
+    private fun updateSheetPinned(pinned: Boolean) {
         val host=sheet ?: return
         if(activeDrag!=null || !canShowOverlay() || pinned==sheetPinned) return
         val layout=host.layoutParams as WindowManager.LayoutParams

@@ -153,7 +153,7 @@ class FloatingShelfServiceTest {
         val controller=startService()
         val service=controller.get()
         val show=service.javaClass.getDeclaredMethod("showSheet",java.lang.Boolean.TYPE).apply { isAccessible=true }
-        val pin=service.javaClass.getDeclaredMethod("setSheetPinned",java.lang.Boolean.TYPE).apply { isAccessible=true }
+        val pin=service.javaClass.getDeclaredMethod("updateSheetPinned",java.lang.Boolean.TYPE).apply { isAccessible=true }
         show.invoke(service,false); idle()
         val original=views().last()
         val params=original.layoutParams as WindowManager.LayoutParams
