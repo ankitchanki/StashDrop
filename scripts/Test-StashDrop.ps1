@@ -10,8 +10,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Package = 'com.vibe.stashdrop'
-$Version = '0.8.0'
-$ExpectedHash = '1891fa68edef0201d973e869c489dfaa891b4cc6d11ef9cae1ae93cce8a945d5'
+$Version = '0.9.0'
+$ExpectedHash = '91cf194b35f9e9cb571a13edefd72a8c7b9e6495d629be7d3f02dd827f68b728'
 $DownloadUrl = "https://github.com/ankitchanki/StashDrop/releases/download/v$Version/StashDrop-v$Version.apk"
 
 if (-not $AdbPath) {
@@ -70,7 +70,7 @@ if (-not $ApkPath) {
 }
 $ApkPath = (Resolve-Path -LiteralPath $ApkPath).Path
 if ((Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ExpectedHash) {
-    throw 'APK checksum mismatch. This helper only installs the independently verified official 0.8.0 release.'
+    throw 'APK checksum mismatch. This helper only installs the independently verified official 0.9.0 release.'
 }
 
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path (Get-Location).Path ('StashDrop-device-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }

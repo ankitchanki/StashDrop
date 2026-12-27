@@ -4,7 +4,7 @@ The Codex cloud workspace is a separate machine. A phone connected to your lapto
 
 ## Windows helper
 
-Download [Test-StashDrop.ps1](https://raw.githubusercontent.com/ankitchanki/StashDrop/main/scripts/Test-StashDrop.ps1?v=0.8.0) to a folder on the laptop with ADB. Open PowerShell in that folder and run:
+Download [Test-StashDrop.ps1](https://raw.githubusercontent.com/ankitchanki/StashDrop/main/scripts/Test-StashDrop.ps1?v=0.9.0) to a folder on the laptop with ADB. Open PowerShell in that folder and run:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-StashDrop.ps1
@@ -12,7 +12,7 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-StashDrop.ps1
 
 The execution policy applies to that PowerShell process only. No administrator access or permanent policy change is required. The helper uses ADB from PATH or the standard Android Studio SDK location. Unlock the phone and approve USB debugging if prompted, then rerun if it is not yet authorized.
 
-It downloads the official signed **0.8.0 APK**, checks its pinned SHA-256, installs with `adb install -r`, launches StashDrop, and records a **three-minute** test session. Approve any USB-install confirmation shown on the phone. It never uninstalls the app, clears data, clears the phone's log buffers, enables privileges, changes your assistant, opens an ADB network listener, or uploads logs.
+It downloads the official signed **0.9.0 APK**, checks its pinned SHA-256, installs with `adb install -r`, launches StashDrop, and records a **three-minute** test session. Approve any USB-install confirmation shown on the phone. It never uninstalls the app, clears data, clears the phone's log buffers, enables privileges, changes your assistant, opens an ADB network listener, or uploads logs.
 
 Examples for a custom ADB location or multiple devices:
 
@@ -26,7 +26,7 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-StashDrop.ps1 -
 To use an already downloaded official APK:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-StashDrop.ps1 -ApkPath "$env:USERPROFILE\Downloads\StashDrop-v0.8.0.apk"
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-StashDrop.ps1 -ApkPath "$env:USERPROFILE\Downloads\StashDrop-v0.9.0.apk"
 ```
 
 The helper pins the independently verified published APK hash. Custom/debug APKs are deliberately rejected. An installation signed with a different key cannot be updated in place; the helper stops rather than uninstalling it and deleting its shelf.
@@ -34,7 +34,7 @@ The helper pins the independently verified published APK hash. Custom/debug APKs
 ## What to test during recording
 
 1. Show the edge shelf. Tap or pull inward from the single handle to open its rectangular panel. Close with Back/Close/outside touch, and verify scrolling/tapping another app works with the handle enabled.
-2. Import distinct images, stickers and videos; inspect previews and Images/Videos/Stickers/URLs/OTP filters. Drag a card onto a compatible app icon and verify the receiving composer. Swipe a disposable card for the red trash affordance, then test cancel/confirm deletion.
+2. Import distinct images, stickers and videos; inspect previews and Images/Videos/Stickers/URLs/OTP filters. Drag a card onto a compatible app icon and verify the receiving composer. Test cancelled drag, pin/unpin, card More → Preview, and Dashboard Undo on a disposable item. Floating shelf deletion still uses confirmation.
 3. Choose Google as digital assistant, then test the search button, handle hold and notification. Record whether Google shows Circle to Search, Gemini or a rejection. No internal capture screen should appear.
 4. Enable the transparent strip and start above system navigation. Test native corner gestures through assistant settings. Check central upward swipe, rotation, keyboard and lock/unlock. Physical bottom-edge swipes remain Android Home/Recents gestures.
 5. If Shizuku is in use, verify reconnect behavior and record whether connecting the bridge changes the Google request result.
@@ -49,11 +49,11 @@ Review/redact logs before sharing: diagnostic messages can contain private conte
 
 ## Manual ADB alternative
 
-After downloading the [official signed APK](https://github.com/ankitchanki/StashDrop/releases/download/v0.8.0/StashDrop-v0.8.0.apk):
+After downloading the [official signed APK](https://github.com/ankitchanki/StashDrop/releases/download/v0.9.0/StashDrop-v0.9.0.apk):
 
 ```powershell
 adb devices -l
-adb install -r "$env:USERPROFILE\Downloads\StashDrop-v0.8.0.apk"
+adb install -r "$env:USERPROFILE\Downloads\StashDrop-v0.9.0.apk"
 adb shell am start -n com.vibe.stashdrop/.MainActivity
 $appProcessId = [string](adb shell pidof -s com.vibe.stashdrop)
 $appProcessId = $appProcessId.Trim()
