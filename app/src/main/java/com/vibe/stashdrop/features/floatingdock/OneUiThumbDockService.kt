@@ -53,6 +53,11 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
     private lateinit var dock: ComposeView
     private var dropTargets: View?=null
     private var sheet: View?=null
+    private var sheetPinned by mutableStateOf(false)
+    private var sheetBackAction: (()->Boolean)?=null
+    private data class SheetDrag(val host: View,val flags: Int,val windowAlpha: Float,val viewAlpha: Float,
+        var composerOpened: Boolean=false,var errorShown: Boolean=false)
+    private var activeDrag: SheetDrag?=null
     private var dismiss: ComposeView?=null
     private var dismissShown by mutableStateOf(false)
     private var dismissHot by mutableStateOf(false)
@@ -74,7 +79,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
     private var shuttingDown=false
     private var screenSuspended=false
     private fun canShowOverlay(): Boolean = !shuttingDown && !screenSuspended &&
-        getSystemService(PowerManager::class.java).isInteractive &&
+        Settings.canDrawOverlays(this) && getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
     private val screenState=object: BroadcastReceiver() {
         override fun onReceive(context: Context,intent: Intent) = safely("Screen change") {
@@ -82,6 +87,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
                 screenSuspended=true
                 searchJob?.cancel(); waveJob?.cancel(); snapJob?.cancel()
                 hideSheet(); idleJob?.cancel(); bar.close()
+                absorbing=false
                 dragged=Offset.Zero; dragFromLeft=null; lastDragTime=0L
                 dismissShown=false; dismissHot=false; dismiss?.visibility=View.GONE
                 dock.visibility=View.INVISIBLE; wave.visibility=View.GONE
@@ -146,25 +152,35 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
                     { amount -> safely("Moving the bubble") { dragDock(amount) } },{ safely("Moving the handle",::endDockDrag) },edgeHandle=true,onDragCancel={cancelDockDrag()}) } }
                 setOnDragListener { _,event ->
                     when(event.action) {
-                        DragEvent.ACTION_DRAG_STARTED -> { absorbing=true; true }
-                        DragEvent.ACTION_DRAG_ENTERED -> { absorbing=true; haptics.tick(.5f); true }
+                        DragEvent.ACTION_DRAG_STARTED -> {
+                            // The service cannot receive temporary URI drag grants; accept text only.
+                            absorbing=false
+                            activeDrag==null && event.clipDescription?.hasMimeType("text/*")==true
+                        }
+                        DragEvent.ACTION_DRAG_ENTERED -> {
+                            if(!absorbing && settings.haptics) dock.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            absorbing=true; true
+                        }
                         DragEvent.ACTION_DRAG_EXITED -> { absorbing=false; true }
                         DragEvent.ACTION_DROP -> {
+                            absorbing=false
                             val clip=event.clipData
-                            if ((0 until clip.itemCount).any { clip.getItemAt(it).uri != null }) {
-                                toast("Share files to StashDrop to grant access; overlay drops support text")
+                            if(clip==null || clip.itemCount !in 1..30 ||
+                                (0 until clip.itemCount).any { clip.getItemAt(it).uri != null || clip.getItemAt(it).text.isNullOrBlank() }) {
+                                toast("Share files to StashDrop to grant access; overlay drops support up to 30 text items")
                                 return@setOnDragListener false
                             }
-                            haptics.confirm()
+                            val texts=(0 until clip.itemCount).map { clip.getItemAt(it).text.toString() }
                             lifecycleScope.launch(ui) {
-                                runCatching {
-                                    for(i in 0 until minOf(clip.itemCount,30)) {
-                                        val item=clip.getItemAt(i)
-                                        item.text?.toString()?.let { stashApp.repository.addText(it) }
-                                        // Service overlays cannot request activity drag URI grants; inaccessible URIs fail visibly.
-                                        item.uri?.let { stashApp.repository.importUri(it) }
-                                    }
-                                }.onFailure { toast(it.message ?: "Could not import drop; share to StashDrop instead") }
+                                var savedCount=0
+                                try {
+                                    texts.forEach { text -> stashApp.repository.addText(text); savedCount++ }
+                                    // Feedback represents completed storage, not an attempted import.
+                                    if(canShowOverlay() && settings.haptics) dock.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                } catch(e: CancellationException) { throw e }
+                                catch(e: Exception) {
+                                    toast(if(savedCount==0) "Could not save the drop. Share to StashDrop instead." else "Saved $savedCount of ${texts.size} items")
+                                }
                             }; true
                         }
                         DragEvent.ACTION_DRAG_ENDED -> { absorbing=false; true }
@@ -213,7 +229,15 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
         if(!Settings.canDrawOverlays(this)) { bar.close(); stopSelf(); return }
         if(settings.gesturesEnabled && canShowOverlay()) bar.attach(GestureSettings(swipe=true)) else bar.close()
     }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); configureBar(); if(::dock.isInitialized) endDockDrag() }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        hideSheet()
+        absorbing=false
+        dismissShown=false; dismissHot=false; dismiss?.visibility=View.GONE
+        dragged=Offset.Zero; dragFromLeft=null; lastDragTime=0L
+        configureBar()
+        if(::dock.isInitialized && canShowOverlay()) endDockDrag()
+    }
     private fun toast(text: String) { Toast.makeText(this,text,Toast.LENGTH_LONG).show() }
     private fun launchSearch() {
         if(!canShowOverlay() || searchJob?.isActive==true) return
@@ -309,14 +333,23 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
         if(peeked) { peeked=false; springX(if(left) 0 else resources.displayMetrics.widthPixels-dockParams.width) }
         idleJob?.cancel(); if(sheet!=null) { hideSheet(); return }
         val root=compose()
-        // A bounded panel consumes touches only inside itself; outside touches dismiss it.
+        sheetPinned=false; sheetBackAction=null
+        // A bounded panel consumes touches only inside itself; pinned mode does not take keyboard focus.
         val host=object: android.widget.FrameLayout(this) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
-                if(event.actionMasked==MotionEvent.ACTION_OUTSIDE) { hideSheet(); return false }
+                if(event.actionMasked==MotionEvent.ACTION_OUTSIDE) {
+                    if(!sheetPinned && activeDrag==null) hideSheet()
+                    return false
+                }
                 return super.onTouchEvent(event)
             }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if(event.keyCode==KeyEvent.KEYCODE_BACK) { if(event.action==KeyEvent.ACTION_UP) hideSheet(); return true }
+                // Pinned overlays do not own Android Back or keyboard focus. When unpinned,
+                // dismiss the visible preview/dialog first before closing the whole shelf.
+                if(event.keyCode==KeyEvent.KEYCODE_BACK && !sheetPinned) {
+                    if(event.action==KeyEvent.ACTION_UP && sheetBackAction?.invoke()!=true) hideSheet()
+                    return true
+                }
                 return super.dispatchKeyEvent(event)
             }
         }
@@ -324,9 +357,10 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
         host.setViewTreeLifecycleOwner(this); host.setViewTreeSavedStateRegistryOwner(this); host.setViewTreeViewModelStoreOwner(this)
         host.addView(root)
         root.setContent { StashDropTheme(settings.accent) { IosFanOutStashSheet(stash,stashApp.repository,::hideSheet,{ safely("Circle to Search",::launchSearch) },
-            {items,whatsapp->runCatching { VisualLensBridge.share(this,stashApp.repository,items,whatsapp); hideSheet() }.onFailure { toast(it.message.orEmpty()) }},
+            {items,whatsapp->runCatching { VisualLensBridge.share(this,stashApp.repository,items,whatsapp); if(!sheetPinned) hideSheet() }.onFailure { toast(it.message.orEmpty()) }},
             {item->lifecycleScope.launch(ui) { stashApp.repository.delete(item) }},
-            {view,items->safely("Dragging cards") { startGlobalDrag(host,view,items) }},compact=true,fromLeft=fromLeft) } }
+            {view,items->safely("Dragging cards") { startGlobalDrag(host,view,items) }},compact=true,fromLeft=fromLeft,pinned=sheetPinned,onPinnedChange=::setSheetPinned,
+            onBackActionChanged={ action-> if(sheet===host) sheetBackAction=action }) } }
         val metrics=resources.displayMetrics
         val panelWidth=minOf((296*density).toInt(),(metrics.widthPixels*.78f).toInt())
         val panelHeight=minOf((420*density).toInt(),(metrics.heightPixels*.58f).toInt())
@@ -336,12 +370,49 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
             x=(12*density).toInt()
             y=(dockParams.y-panelHeight/3).coerceIn((48*density).toInt(),maxOf((48*density).toInt(),metrics.heightPixels-panelHeight-(32*density).toInt()))
         }
-        windows.addView(host,layout); sheet=host
+        sheet=host
+        try { windows.addView(host,layout) } catch(e: Exception) {
+            sheet=null; sheetBackAction=null; sheetPinned=false
+            throw e
+        }
+    }
+    private fun setSheetPinned(pinned: Boolean) {
+        val host=sheet ?: return
+        if(activeDrag!=null || !canShowOverlay() || pinned==sheetPinned) return
+        val layout=host.layoutParams as WindowManager.LayoutParams
+        val previous=layout.flags
+        layout.flags=if(pinned)
+            (layout.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        else (layout.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        try {
+            windows.updateViewLayout(host,layout); sheetPinned=pinned
+        } catch(e: Exception) {
+            layout.flags=previous
+            report("Pinning the shelf",e)
+        }
     }
     private fun startGlobalDrag(root: View,source: View,items: List<StashItemEntity>) {
+        if(items.isEmpty() || activeDrag!=null || sheet!==root || !canShowOverlay()) return
         removeDropTargets()
-        val targets=com.vibe.stashdrop.features.dragdrop.CompatibleDropTargets.create(this,stashApp.repository,items,
-            { haptics.confirm(); hideSheet() },::toast)
+        val panelLayout=root.layoutParams as WindowManager.LayoutParams
+        val session=SheetDrag(root,panelLayout.flags,panelLayout.alpha,root.alpha)
+        activeDrag=session
+        // Either window may receive the terminal drag event. Finish only once and keep the
+        // original composition mounted so rejected drops preserve selection, filter and preview.
+        root.setOnDragListener { _,event ->
+            when(event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> activeDrag===session
+                DragEvent.ACTION_DRAG_ENDED -> { finishGlobalDrag(session,event.result); true }
+                DragEvent.ACTION_DROP -> false // Never claim a drop that this invisible window didn't handle.
+                else -> true
+            }
+        }
+        val targets=runCatching {
+            com.vibe.stashdrop.features.dragdrop.CompatibleDropTargets.create(this,stashApp.repository,items,
+                { session.composerOpened=true },{ error-> session.errorShown=true; toast(error) },
+                onTargetEntered={ if(settings.haptics) root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+                onDragEnded={ accepted-> finishGlobalDrag(session,accepted) })
+        }.getOrNull()
         if(targets!=null) {
             val metrics=resources.displayMetrics
             val layout=params(minOf((280*density).toInt(),metrics.widthPixels),(76*density).toInt()).apply {
@@ -349,38 +420,74 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
                 x=(dockParams.x-(120*density).toInt()).coerceIn(0,maxOf(0,metrics.widthPixels-width))
                 y=(dockParams.y-(100*density).toInt()).coerceIn((48*density).toInt(),maxOf((48*density).toInt(),metrics.heightPixels-height))
             }
-            windows.addView(targets,layout); dropTargets=targets
-            targets.alpha=0f; targets.scaleX=.88f; targets.scaleY=.88f
-            targets.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
-        }
-        root.setOnDragListener { _,event ->
-            if(event.action==DragEvent.ACTION_DRAG_ENDED) {
-                if(event.result) haptics.confirm() else toast("Drop was not accepted. Your items remain on the shelf.")
-                hideSheet()
+            // Suggested apps are a convenience, never a precondition for Android global drag.
+            runCatching {
+                windows.addView(targets,layout); dropTargets=targets
+                if(android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    targets.alpha=0f; targets.scaleX=.96f; targets.scaleY=.96f
+                    targets.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+                }
             }
-            true
         }
-        val success=runCatching { source.startDragAndDrop(stashApp.repository.clip(items),com.vibe.stashdrop.features.dragdrop.IosCardStackDragShadow(source,items,stashApp.repository),null,
-            View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ) }.getOrDefault(false)
-        if(success) {
+        val started=runCatching {
+            source.startDragAndDrop(stashApp.repository.clip(items),
+                com.vibe.stashdrop.features.dragdrop.IosCardStackDragShadow(source,items,stashApp.repository),session,
+                View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ)
+        }.getOrDefault(false)
+        if(activeDrag!==session) return
+        if(started) {
             root.alpha=0f
-            val layout=root.layoutParams as WindowManager.LayoutParams
-            layout.flags=layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            layout.alpha=0f
-            windows.updateViewLayout(root,layout)
-        } else { removeDropTargets(); root.setOnDragListener(null); toast("Drag could not start. Use Share instead.") }
+            panelLayout.flags=panelLayout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            panelLayout.alpha=0f
+            try { windows.updateViewLayout(root,panelLayout) }
+            catch(e: Exception) {
+                runCatching { source.cancelDragAndDrop() }
+                finishGlobalDrag(session,false)
+            }
+        } else {
+            session.errorShown=true
+            finishGlobalDrag(session,false)
+            toast("Drag could not start. Use Share instead.")
+        }
     }
-    private fun removeDropTargets() { dropTargets?.let { runCatching { windows.removeViewImmediate(it) } }; dropTargets=null }
-    private fun hideSheet() { removeDropTargets(); sheet?.let { runCatching { windows.removeViewImmediate(it) } }; sheet=null; schedulePeek() }
+    private fun finishGlobalDrag(session: SheetDrag,accepted: Boolean) {
+        if(activeDrag!==session) return
+        activeDrag=null
+        session.host.setOnDragListener(null)
+        removeDropTargets()
+        if(sheet!==session.host) return
+        if(!canShowOverlay()) { hideSheet(); return }
+        // Android's accepted bit is only a handoff. A target opening a composer is not delivery.
+        if((accepted || session.composerOpened) && !sheetPinned) { hideSheet(); return }
+        val layout=session.host.layoutParams as WindowManager.LayoutParams
+        layout.flags=session.flags; layout.alpha=session.windowAlpha
+        session.host.alpha=session.viewAlpha
+        try { windows.updateViewLayout(session.host,layout) }
+        catch(e: Exception) { hideSheet(); report("Restoring the shelf",e); return }
+        if(!accepted && !session.composerOpened && !session.errorShown)
+            toast("Drop was not accepted. Your items remain selected on the shelf.")
+    }
+    private fun removeDropTargets() {
+        val targets=dropTargets
+        dropTargets=null
+        targets?.let { it.animate().cancel(); runCatching { windows.removeViewImmediate(it) } }
+    }
+    private fun hideSheet() {
+        val host=sheet
+        sheet=null; sheetPinned=false; sheetBackAction=null; activeDrag=null
+        host?.setOnDragListener(null)
+        removeDropTargets()
+        host?.let { runCatching { windows.removeViewImmediate(it) } }
+        if(canShowOverlay()) schedulePeek()
+    }
     override fun onDestroy() {
         shuttingDown=true
-        removeDropTargets()
+        hideSheet()
         running.value=false
         clipboardStatus.value="Floating shelf is paused; clipboard monitoring is stopped"
         if(receiverRegistered) unregisterReceiver(screenState)
         if(::clipboard.isInitialized) clipboard.stop()
         if(::bar.isInitialized) bar.close()
-        sheet?.let { runCatching { windows.removeViewImmediate(it) } }
         if(::dock.isInitialized) runCatching { windows.removeViewImmediate(dock) }
         if(::wave.isInitialized) runCatching { windows.removeViewImmediate(wave) }
         dismiss?.let { runCatching { windows.removeViewImmediate(it) } }

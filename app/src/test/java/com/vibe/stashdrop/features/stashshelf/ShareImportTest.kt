@@ -43,6 +43,7 @@ class ShareImportTest {
         val payload = readSharePayload(intent, pkg)
         assertEquals(MAX_SHARE_ATTACHMENTS, payload.uris.size)
         assertEquals(2, payload.skipped)
+        assertEquals(mapOf(ShareSkipReason.UNSUPPORTED to 1, ShareSkipReason.BATCH_LIMIT to 1), payload.skipReasons)
     }
 
     @Test fun wrongActionCannotImportPayload() {
@@ -58,8 +59,29 @@ class ShareImportTest {
             saveText = { assertEquals("note", it) },
             saveUri = { if (it == a) throw IllegalStateException("unreadable") else imported += it })
         assertEquals(listOf(b), imported)
-        assertEquals(ShareImportResult(2, 2), result)
-        assertTrue(result.message().contains("could not save"))
+        assertEquals(2, result.saved)
+        assertEquals(2, result.skipped)
+        assertTrue(result.message().contains("2 not saved"))
+        assertTrue(result.details().contains("2: could not read or save"))
+    }
+
+    @Test fun partialReceiptReportsSafeReasonsWithoutProviderDetails() = runBlocking {
+        val denied = uri("private-provider-path")
+        val oversized = uri("huge")
+        val good = uri("good")
+        val result = importShare(SharePayload(null, listOf(denied, oversized, good)),
+            saveText = {}, saveUri = {
+                when (it) {
+                    denied -> throw SecurityException("Sensitive URI path")
+                    oversized -> throw ShareImportException(ShareSkipReason.TOO_LARGE)
+                    else -> Unit
+                }
+            })
+        assertEquals(1, result.saved)
+        assertEquals(2, result.skipped)
+        assertTrue(result.details().contains("1: access denied"))
+        assertTrue(result.details().contains("1: over 50 MB"))
+        assertFalse(result.details().contains("Sensitive URI"))
     }
 
     @Test fun cancellationIsNotTreatedAsFailedFile() = runBlocking {

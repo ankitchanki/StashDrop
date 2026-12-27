@@ -152,9 +152,10 @@ Google controls the UI after accepting a request. Installing StashDrop cannot un
 
 ## Signed releases and changelog
 
-Version `0.8.0` uses Android version code `11` and the original StashDrop production certificate. Earlier builds signed with that certificate can be updated in place. Signed APK/app-bundle packages include checksums, the public certificate, and a verification report. Version-tag builds use [GitHub Actions](.github/workflows/android.yml); the four signing secrets must be configured before publication. Private signing keys are kept separately.
+Version `0.9.0` uses Android version code `12` and requires the original StashDrop production certificate; the published download remains linked above until the new release is verified. Earlier builds signed with that certificate can be updated in place. Signed APK/app-bundle packages include checksums, the public certificate, and a verification report. Version-tag builds use [GitHub Actions](.github/workflows/android.yml); the four signing secrets must be configured before publication. Private signing keys are kept separately.
 
 - [Changelog](CHANGELOG.md)
+- [Version 0.9.0 notes](docs/releases/v0.9.0.md)
 - [Version 0.8.0 notes](docs/releases/v0.8.0.md)
 - [Version 0.8.0 signed build verification](docs/releases/v0.8.0-verification.json)
 - [Version 0.7.0 notes](docs/releases/v0.7.0.md)
@@ -211,7 +212,7 @@ Shizuku is optional for the shelf and can send the Google contextual-session req
 
 ## Verification
 
-The published **0.8.0** build passed **73 tests** with no failures, errors, or skips. Debug and release lint each reported **zero errors and 48 warnings**. APK/AAB signatures match the original production certificate; APK ZIP and bundled 64-bit native library alignment passed 16 KB checks. The [successful release workflow](https://github.com/ankitchanki/StashDrop/actions/workflows/android.yml) and [verification report](docs/releases/v0.8.0-verification.json) record the checked scope.
+The previously verified **0.8.0** build passed **73 tests** with no failures, errors, or skips. Debug and release lint each reported **zero errors and 48 warnings**. APK/AAB signatures match the original production certificate; APK ZIP and bundled 64-bit native library alignment passed 16 KB checks. The [successful release workflow](https://github.com/ankitchanki/StashDrop/actions/workflows/android.yml) and [verification report](docs/releases/v0.8.0-verification.json) record the checked scope.
 
 Paparazzi renders the README gallery from the production Compose components. The [single movable edge handle](docs/assets/screenshots/edge-handles.png) and dedicated [interaction settings screen](docs/assets/screenshots/interactions.png) are also rendered from production Compose.
 
@@ -227,7 +228,7 @@ See [the visual guide](docs/UI_GALLERY.md) for regeneration. Rendering previews 
 
 Version 0.8.0 moves the whole app to a light OriginOS-inspired design, adds shelf search, a photo grid, a setup ring and a choice of accent colour. Version 0.7.0 simplified the shelf to one movable handle and a smaller rectangular panel, and added swipe-to-delete and compatible drag targets. The next priorities are broader device validation, accessible layouts, and safer recovery. Proposed UI work keeps the current Home / Shelf / Settings structure while adding clearer Google readiness status, better item previews, reachable selection actions, reduced motion, and layouts for large text and larger screens.
 
-Richer filtering, undo deletion, backup/restore and a dark theme are **proposals**, with no committed release date. The [roadmap](docs/ROADMAP.md) explains the problems, suggested UI, acceptance checks, and technical limits for each direction.
+StashDrop 0.9.0 adds a short Dashboard Undo opportunity; a persistent Trash, backup/restore, richer filtering and a dark theme remain **proposals**, with no committed release date. The [roadmap](docs/ROADMAP.md) explains the problems, suggested UI, acceptance checks, and technical limits for each direction.
 
 ### Interactive SVG UI design
 

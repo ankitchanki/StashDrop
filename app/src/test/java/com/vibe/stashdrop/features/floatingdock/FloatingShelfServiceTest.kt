@@ -1,5 +1,6 @@
 package com.vibe.stashdrop.features.floatingdock
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
@@ -144,6 +145,61 @@ class FloatingShelfServiceTest {
         context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_USER_PRESENT))
         idle()
         assertTrue("Unlock restores the single handle",dock().visibility==View.VISIBLE)
+        assertNoErrors();controller.destroy();idle()
+    }
+
+    @Test @Config(sdk=[35]) fun pinnedShelfDoesNotStealFocusAndClosesOnLock() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val controller=startService()
+        val service=controller.get()
+        val show=service.javaClass.getDeclaredMethod("showSheet",java.lang.Boolean.TYPE).apply { isAccessible=true }
+        val pin=service.javaClass.getDeclaredMethod("setSheetPinned",java.lang.Boolean.TYPE).apply { isAccessible=true }
+        show.invoke(service,false); idle()
+        val original=views().last()
+        val params=original.layoutParams as WindowManager.LayoutParams
+        val regularFlags=params.flags
+        pin.invoke(service,true); idle()
+        assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE!=0)
+        assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL!=0)
+        assertTrue(params.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH==0)
+        touch(original,MotionEvent.ACTION_OUTSIDE,0f,0f,SystemClock.uptimeMillis());idle()
+        assertTrue("Pinned shelf survives an outside touch",views().contains(original))
+        pin.invoke(service,false);idle()
+        org.junit.Assert.assertEquals(regularFlags,params.flags)
+        pin.invoke(service,true);idle()
+        context.sendBroadcast(Intent(android.content.Intent.ACTION_SCREEN_OFF));idle()
+        assertTrue("A pin is never retained on the lock screen",!views().contains(original))
+        assertNoErrors();controller.destroy();idle()
+    }
+
+    @Test @Config(sdk=[35]) fun rejectedDragRestoresExactMountedShelfAndOriginalWindowFlags() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val controller=startService()
+        val service=controller.get()
+        service.javaClass.getDeclaredMethod("showSheet",java.lang.Boolean.TYPE).apply { isAccessible=true }.invoke(service,false)
+        idle()
+        val original=views().last()
+        val params=original.layoutParams as WindowManager.LayoutParams
+        val flags=params.flags
+        val before=views().size
+        // Simulate Android's terminal rejection after the panel was temporarily made transparent.
+        val sessionClass=service.javaClass.declaredClasses.single { it.simpleName=="SheetDrag" }
+        val constructor=sessionClass.getDeclaredConstructor(View::class.java,java.lang.Integer.TYPE,java.lang.Float.TYPE,
+            java.lang.Float.TYPE,java.lang.Boolean.TYPE,java.lang.Boolean.TYPE).apply {isAccessible=true}
+        val session=constructor.newInstance(original,flags,params.alpha,original.alpha,false,false)
+        service.javaClass.getDeclaredField("activeDrag").apply {isAccessible=true}.set(service,session)
+        params.flags=params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        params.alpha=0f;original.alpha=0f
+        val finish=service.javaClass.getDeclaredMethod("finishGlobalDrag",sessionClass,java.lang.Boolean.TYPE).apply {isAccessible=true}
+        finish.invoke(service,session,false);idle()
+        org.junit.Assert.assertEquals(before,views().size)
+        assertTrue("The same mounted Compose shelf survives a rejected drop",views().contains(original))
+        org.junit.Assert.assertEquals(flags,params.flags)
+        org.junit.Assert.assertEquals(1f,original.alpha,0f)
+        org.junit.Assert.assertEquals(1f,params.alpha,0f)
+        // A second terminal event from another drag window cannot close or re-open the panel.
+        finish.invoke(service,session,true);idle()
+        assertTrue(views().contains(original))
         assertNoErrors();controller.destroy();idle()
     }
 

@@ -2,6 +2,7 @@ package com.vibe.stashdrop.ui.dashboard
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import com.vibe.stashdrop.core.shizuku.ShizukuConnectionManager
 import com.vibe.stashdrop.features.stashshelf.StashItemEntity
 import com.vibe.stashdrop.features.stashshelf.StashSettings
@@ -43,8 +44,35 @@ class DashboardInteractionTest {
         assertTrue(deleted.isEmpty())
         compose.onNodeWithText("1 selected").assertExists()
         requestDelete()
-        compose.onNodeWithText("Delete permanently").performClick()
-        assertEquals(listOf("first"),deleted)
+        compose.onNodeWithText("Remove items").performClick()
+        assertTrue(deleted.isEmpty())
+        compose.onNodeWithText("First saved note").assertDoesNotExist()
+        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("First saved note").assertExists()
+        assertTrue(deleted.isEmpty())
+        compose.onNodeWithText("First saved note").performClick()
+        requestDelete()
+        compose.onNodeWithText("Remove items").performClick()
+        compose.onNodeWithText("Delete now").performClick()
+        compose.runOnIdle { assertEquals(listOf("first"),deleted) }
+    }
+    @Test fun recreatingScreenBeforeUndoWindowExpiresKeepsActualItems() {
+        var deleted=emptyList<String>()
+        val actions=DashboardActions(deleteMany={deleted=it.map { item -> item.id }})
+        val restoration=StateRestorationTester(compose)
+        restoration.setContent { StashDropTheme {
+            DashboardScreen(samples, StashSettings(), ShizukuConnectionManager.State(), false,
+                SetupState(overlay=true), "", "Auto-stash is off", actions, initialTab=1)
+        } }
+        compose.onNodeWithText("First saved note").performClick()
+        compose.onNodeWithContentDescription("More selection actions").performClick()
+        compose.onNodeWithText("Delete selected").performClick()
+        compose.onNodeWithText("Remove items").performClick()
+        assertTrue(deleted.isEmpty())
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("First saved note").assertExists()
+        compose.onNodeWithText("Undo").assertDoesNotExist()
+        assertTrue(deleted.isEmpty())
     }
     @Test fun selectedCardsReachShareAndMoveCallbacks() {
         var shared=emptyList<String>()
@@ -141,8 +169,11 @@ class DashboardInteractionTest {
         compose.onNodeWithText("Keep items").performClick()
         compose.onNodeWithText("First saved note").assertExists()
         compose.onNodeWithText("First saved note").performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Delete permanently").performClick()
-        assertEquals(listOf("first"),deleted)
+        compose.onNodeWithText("Remove items").performClick()
+        assertTrue(deleted.isEmpty())
+        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("First saved note").assertExists()
+        assertTrue(deleted.isEmpty())
     }
 
     @Test fun openingInteractionsStartsAtTopInsteadOfReusingSettingsScroll() {

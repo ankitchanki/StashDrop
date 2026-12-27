@@ -88,3 +88,26 @@ The project uses `StashDrop Contributors` for local commit/tag metadata. The two
 ### Releasing without pushing a tag
 
 Actions → Android build → Run workflow on `main` with `release_tag` set to `v<versionName>` builds that commit and publishes the release. If the tag does not exist yet, the release step creates it on the built commit; an existing tag is rebuilt as tagged.
+
+
+## 0.9.0 pre-publication gate
+
+The previous public release is v0.8.0 (versionCode 11). For 0.9.0, use versionCode 12 and the original package
+`com.vibe.stashdrop`; retain the original production certificate. The release workflow validates it against
+the public v0.1.0 verification report. Do not generate a replacement key or use a QA/debug APK as a public update.
+
+- Verify the integrated `qa/stashdrop-*` branch: compile, unit/interaction tests, lint, signed debug identity,
+  and reviewed Paparazzi visual comparisons. A changed design may require recording and reviewing new baselines;
+  never silently accept diffs just to make CI green.
+- Verify final source and versioned notes on the exact commit. Keep prior app data compatible; no destructive
+  database fallback, uninstall requirement or production signing key change.
+- Publish via **one** route only: version tag push, or Actions manual dispatch on the intended commit with
+  `release_tag=v0.9.0`. The workflow requires all four existing signing secrets, validates the original
+  certificate, runs signed release checks, and publishes only after verification. If signing fails, stop and
+  restore the original credentials privately; never print or replace them.
+- Inspect the completed release workflow and official release page. Confirm APK/AAB signatures, package,
+  version code 12, original certificate fingerprint, 16 KB alignment, actual test/lint counts, and the five
+  public assets. Then update README download link/badge and verification summary to the verified public release;
+  update the Windows helper's pinned APK hash only from the final official checksum. No fabricated verification report.
+- Treat device runtime checks as pending unless actually performed on a physical Android device. An accepted
+  Google request is not proof of Circle to Search appearing. Report these limitations in release notes.

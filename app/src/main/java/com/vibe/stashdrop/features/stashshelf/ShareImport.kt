@@ -15,7 +15,20 @@ internal fun isExternalShareUri(uri: Uri, packageName: String): Boolean {
         !authority.equals("$packageName.shizuku", ignoreCase = true)
 }
 
-internal data class SharePayload(val text: String?, val uris: List<Uri>, val skipped: Int = 0)
+internal enum class ShareSkipReason(val label: String) {
+    UNSUPPORTED("unsupported attachment"),
+    BATCH_LIMIT("30-attachment limit"),
+    TOO_LARGE("over 50 MB"),
+    ACCESS_DENIED("access denied"),
+    READ_OR_SAVE_FAILED("could not read or save")
+}
+
+internal class ShareImportException(val reason: ShareSkipReason) : IllegalArgumentException(reason.label)
+
+internal data class SharePayload(
+    val text: String?, val uris: List<Uri>, val skipped: Int = 0,
+    val skipReasons: Map<ShareSkipReason, Int> = emptyMap()
+)
 
 /** Some Android senders attach granted content via ClipData instead of EXTRA_STREAM. */
 internal fun readSharePayload(intent: Intent, packageName: String): SharePayload {
@@ -40,15 +53,28 @@ internal fun readSharePayload(intent: Intent, packageName: String): SharePayload
     val all = (streams + clipItems.mapNotNull { it.uri }).distinct()
     val allowed = all.filter { isExternalShareUri(it, packageName) }
     val accepted = allowed.take(MAX_SHARE_ATTACHMENTS)
-    return SharePayload(text, accepted, all.size - accepted.size)
+    val reasons = buildMap {
+        if (all.size > allowed.size) put(ShareSkipReason.UNSUPPORTED, all.size - allowed.size)
+        if (allowed.size > accepted.size) put(ShareSkipReason.BATCH_LIMIT, allowed.size - accepted.size)
+    }
+    return SharePayload(text, accepted, all.size - accepted.size, reasons)
 }
 
-internal data class ShareImportResult(val saved: Int, val skipped: Int) {
+internal data class ShareImportResult(
+    val saved: Int, val skipped: Int, val skipReasons: Map<ShareSkipReason, Int> = emptyMap()
+) {
     fun message(): String = when {
         saved == 0 && skipped == 0 -> "Nothing to save"
-        saved == 0 -> "Nothing saved ($skipped item(s) unsupported or unreadable)"
-        skipped == 0 -> "Saved $saved item(s) to your shelf"
-        else -> "Saved $saved item(s); could not save $skipped item(s)"
+        saved == 0 -> "Nothing saved; $skipped not saved"
+        skipped == 0 -> "Saved $saved ${if(saved == 1) "item" else "items"} to your shelf"
+        else -> "Saved $saved; $skipped not saved"
+    }
+    fun details(): String {
+        val reasons = skipReasons.toMutableMap()
+        val unknown = skipped - reasons.values.sum()
+        if (unknown > 0) reasons[ShareSkipReason.READ_OR_SAVE_FAILED] =
+            (reasons[ShareSkipReason.READ_OR_SAVE_FAILED] ?: 0) + unknown
+        return reasons.entries.joinToString("\n") { (reason, count) -> "• $count: ${reason.label}" }
     }
 }
 
@@ -60,17 +86,24 @@ internal suspend fun importShare(
 ): ShareImportResult {
     var saved = 0
     var skipped = payload.skipped
+    val reasons = payload.skipReasons.toMutableMap()
     suspend fun attempt(block: suspend () -> Unit) {
         try {
             block()
             saved++
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             skipped++
+            val reason = when(e) {
+                is ShareImportException -> e.reason
+                is SecurityException -> ShareSkipReason.ACCESS_DENIED
+                else -> ShareSkipReason.READ_OR_SAVE_FAILED
+            }
+            reasons[reason] = (reasons[reason] ?: 0) + 1
         }
     }
     payload.text?.let { text -> attempt { saveText(text) } }
     payload.uris.forEach { uri -> attempt { saveUri(uri) } }
-    return ShareImportResult(saved, skipped)
+    return ShareImportResult(saved, skipped, reasons)
 }

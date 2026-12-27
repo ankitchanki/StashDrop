@@ -34,7 +34,7 @@ class StashRepository(private val context: Context, private val dao: StashDao) {
         } catch (e: Exception) { file.delete(); throw e }
     }
     suspend fun importUri(uri: Uri): Unit = withContext(Dispatchers.IO) {
-        require(isExternalShareUri(uri, context.packageName)) { "Unsupported attachment URI" }
+        if (!isExternalShareUri(uri, context.packageName)) throw ShareImportException(ShareSkipReason.UNSUPPORTED)
         val id = UUID.randomUUID().toString()
         val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
         val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
@@ -49,7 +49,8 @@ class StashRepository(private val context: Context, private val dao: StashDao) {
                         currentCoroutineContext().ensureActive()
                         val n = input.read(buffer); if (n < 0) break
                         require(n > 0) { "Attachment stream made no progress" }
-                        total += n; require(total <= 50L * 1024 * 1024) { "Attachment exceeds 50 MB" }
+                        total += n
+                        if (total > 50L * 1024 * 1024) throw ShareImportException(ShareSkipReason.TOO_LARGE)
                         output.write(buffer, 0, n)
                     }
                 }
@@ -65,7 +66,11 @@ class StashRepository(private val context: Context, private val dao: StashDao) {
     }
     fun uri(item: StashItemEntity): Uri? = item.fileName?.let { FileProvider.getUriForFile(context, "${context.packageName}.files", File(directory, it)) }
     fun file(item: StashItemEntity): File? = item.fileName?.let { File(directory, it) }
-    suspend fun delete(item: StashItemEntity) = withContext(Dispatchers.IO) { dao.delete(item.id); file(item)?.delete(); Unit }
+    suspend fun delete(item: StashItemEntity) = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        // A committed delete must finish removing its file even if the screen rotates.
+        withContext(NonCancellable) { dao.delete(item.id); file(item)?.delete(); Unit }
+    }
     suspend fun move(item: StashItemEntity, collection: String) { dao.move(item.id, collection.trim().ifEmpty { "Inbox" }.take(80)) }
     fun clip(items: List<StashItemEntity>): ClipData {
         require(items.isNotEmpty())

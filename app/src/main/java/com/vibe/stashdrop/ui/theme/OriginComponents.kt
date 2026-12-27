@@ -15,6 +15,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,18 +34,21 @@ import com.vibe.stashdrop.core.physics.IosSpringSpecs
 
 /** Rounded filter chip: ink when selected, white otherwise. */
 @Composable fun OriginChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
-        .background(if (selected) Origin.Ink else Origin.Card)
-        .selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = if (selected) Color.White else Origin.Ink, fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+    Box(Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).clip(RoundedCornerShape(24.dp))
+        .selectable(selected, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.heightIn(min=40.dp).clip(RoundedCornerShape(20.dp))
+            .background(if (selected) Origin.Ink else Origin.Card).padding(horizontal = 16.dp,vertical=4.dp),
+            contentAlignment=Alignment.Center) {
+            Text(label, color = if (selected) Color.White else Origin.Ink, fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,overflow=TextOverflow.Ellipsis)
+        }
     }
 }
 
 /** Upper-case caption above a group of settings. */
 @Composable fun GroupLabel(text: String) {
     Text(text.uppercase(), Modifier.padding(start = 8.dp, top = 8.dp), color = Origin.Muted,
-        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp, maxLines = 1)
+        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp, maxLines = if(LocalDensity.current.fontScale>=1.3f) Int.MAX_VALUE else 1)
 }
 
 /** White rounded group; rows inside are separated by inset hairlines via [GroupDivider]. */

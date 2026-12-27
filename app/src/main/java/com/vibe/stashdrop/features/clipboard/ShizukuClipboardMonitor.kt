@@ -11,17 +11,20 @@ class ShizukuClipboardMonitor(context: Context, private val manager: ShizukuConn
     private val scope: CoroutineScope) {
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
     @Volatile private var enabled = false
-    private var previous: String? = null
     private val mutable = MutableStateFlow("Auto-stash is off")
     val status = mutable.asStateFlow()
     private val local = ClipboardManager.OnPrimaryClipChangedListener {
-        runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull()?.let(::receive)
+        runCatching { ClipboardPrivacy.autoStashText(clipboard.primaryClip) }.getOrNull()?.let(::receive)
     }
     private val remote = object : IClipboardCallback.Stub() { override fun onChanged(text: String?) { text?.let(::receive) } }
     @Synchronized private fun receive(text: String) {
-        if (!enabled || text.isBlank() || text == previous) return
-        previous = text
-        scope.launch { runCatching { repository.addText(text, true) }.onFailure { mutable.value = it.message.orEmpty() } }
+        if (!enabled || text.isBlank()) return
+        scope.launch {
+            if (!enabled) return@launch
+            try { repository.addText(text, true) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (enabled) mutable.value = "Could not save copied text; check storage" }
+        }
     }
     private var remoteService: IPrivilegedService? = null
     private var connectionJob: Job? = null
@@ -33,10 +36,10 @@ class ShizukuClipboardMonitor(context: Context, private val manager: ShizukuConn
                 withContext(Dispatchers.IO) {
                     runCatching { remoteService?.stopClipboard() }; remoteService = null
                     if (state.connected) runCatching {
-                        manager.service?.let { it.startClipboard(remote); remoteService = it }
-                        mutable.value = "Shell clipboard listener registered; OEM access rules still apply"
-                    }.onFailure { mutable.value = "Background listener denied; foreground copy remains available" }
-                    else mutable.value = "Foreground clipboard only; connect Shizuku for background listening"
+                        val service = checkNotNull(manager.service); service.startClipboard(remote); remoteService = service
+                        mutable.value = "Background auto-stash · marked clips skipped"
+                    }.onFailure { mutable.value = "Background listener unavailable; foreground only" }
+                    else mutable.value = "Foreground only · marked clips skipped"
                 }
             }
         }
@@ -47,6 +50,6 @@ class ShizukuClipboardMonitor(context: Context, private val manager: ShizukuConn
         val service = remoteService; remoteService = null
         // Cleanup must outlive the LifecycleService's canceled scope.
         if(service != null) Thread { runCatching { service.stopClipboard() } }.start()
-        previous = null; mutable.value = "Auto-stash is off"
+        mutable.value = "Auto-stash is off"
     }
 }

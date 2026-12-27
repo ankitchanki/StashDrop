@@ -10,7 +10,8 @@ import com.vibe.stashdrop.features.stashshelf.*
 /** Only activities advertising support for this exact share intent. No usage-history permission. */
 object CompatibleDropTargets {
     fun create(context: Context, repository: StashRepository, items: List<StashItemEntity>,
-        onComplete: () -> Unit, onError: (String) -> Unit): View? {
+        onComplete: () -> Unit, onError: (String) -> Unit,
+        onTargetEntered: () -> Unit = {}, onDragEnded: (Boolean) -> Unit = {}): View? {
         val intent=VisualLensBridge.intent(repository,items)
         val manager=context.packageManager
         val history=context.getSharedPreferences("share-targets",Context.MODE_PRIVATE)
@@ -29,27 +30,94 @@ object CompatibleDropTargets {
             setPadding((8*density).toInt(),(6*density).toInt(),(8*density).toInt(),(6*density).toInt())
             elevation=10*density
         }
+        var active: Int?=null
+        var opened=false
+        var dragRunning=false
+        val opens=mutableListOf<()->Boolean>()
+        fun targetBackground(hot: Boolean)=android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius=14*density
+            setColor(if(hot) 0xFF414D69.toInt() else android.graphics.Color.TRANSPARENT)
+            if(hot) setStroke((1*density).toInt().coerceAtLeast(1),0xFFB4C9FF.toInt())
+        }
+        fun highlight(next: Int?,x: Float=0f,y: Float=0f) {
+            if(active!=next) {
+                active?.let { index ->
+                    row.getChildAt(index).apply {
+                        animate().cancel()
+                        background=targetBackground(false)
+                        animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).setDuration(100).start()
+                    }
+                }
+                active=next
+                next?.let { index ->
+                    row.getChildAt(index).apply {
+                        animate().cancel()
+                        background=targetBackground(true)
+                        animate().scaleX(1.045f).scaleY(1.045f).setDuration(100).start()
+                    }
+                    onTargetEntered()
+                }
+            }
+            next?.let { index -> row.getChildAt(index).apply {
+                // Move only the target's visual by a few dp toward the actual finger.
+                // Android retains ownership of the external drag shadow and drop dispatch.
+                if(android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    translationX=targetAttraction(x-(left+right)/2f,density)
+                    translationY=targetAttraction(y-(top+bottom)/2f,density)
+                }
+            } }
+        }
+        fun resolveAt(x: Float,y: Float): Int? {
+            if(x<0f || y<0f || x>row.width || y>row.height || !dragRunning) return null
+            val bounds=(0 until row.childCount).map { row.getChildAt(it).let { view ->
+                DropBounds(view.left.toFloat(),view.top.toFloat(),view.right.toFloat(),view.bottom.toFloat())
+            } }
+            return magneticTarget(bounds,x,y,active,5*density)
+        }
         matches.forEach { match ->
-            val column=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
+            val column=LinearLayout(context).apply {
+                orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                background=targetBackground(false)
+                contentDescription="Open share in ${match.loadLabel(manager)}"
+            }
             val icon=ImageView(context).apply { setImageDrawable(match.loadIcon(manager)); contentDescription="Share to ${match.loadLabel(manager)}" }
             column.addView(icon,LinearLayout.LayoutParams((36*density).toInt(),(36*density).toInt()))
             column.addView(TextView(context).apply { text=match.loadLabel(manager); textSize=10f; setTextColor(android.graphics.Color.WHITE); maxLines=1; gravity=Gravity.CENTER; ellipsize=android.text.TextUtils.TruncateAt.END })
-            fun send(): Boolean = runCatching {
-                context.startActivity(Intent(intent).setComponent(ComponentName(match.activityInfo.packageName,match.activityInfo.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                history.edit().putLong(match.activityInfo.packageName,System.currentTimeMillis()).apply()
-                onComplete(); true
-            }.getOrElse { onError(it.message ?: "This app could not receive the item"); false }
-            column.setOnClickListener { send() }
-            column.setOnDragListener { view,event ->
-                when(event.action) {
-                    DragEvent.ACTION_DRAG_STARTED -> true
-                    DragEvent.ACTION_DRAG_ENTERED -> { view.animate().scaleX(1.12f).scaleY(1.12f).alpha(1f).setDuration(100).start(); true }
-                    DragEvent.ACTION_DRAG_EXITED,DragEvent.ACTION_DRAG_ENDED -> { view.animate().scaleX(1f).scaleY(1f).setDuration(100).start(); true }
-                    DragEvent.ACTION_DROP -> send()
-                    else -> true
+            fun send(): Boolean {
+                if(opened) return false
+                val result=runCatching {
+                    // An explicit drop only opens the receiver's composer. It never sends a message.
+                    context.startActivity(Intent(intent).setComponent(ComponentName(match.activityInfo.packageName,match.activityInfo.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
+                if(result.isFailure) {
+                    onError("This app could not open the shared item. Try another app.")
+                    return false
+                }
+                opened=true
+                runCatching { history.edit().putLong(match.activityInfo.packageName,System.currentTimeMillis()).apply() }
+                onComplete()
+                return true
             }
-            row.addView(column,LinearLayout.LayoutParams((64*density).toInt(),(62*density).toInt()))
+            opens.add { send() }
+            column.setOnClickListener { send() }
+            row.addView(column,LinearLayout.LayoutParams(0,(62*density).toInt(),1f))
+        }
+        // The strip owns hit testing so the visual selection and actual target cannot disagree.
+        // It returns false for a release in blank space; only a compatible highlighted app opens.
+        row.setOnDragListener { _,event ->
+            when(event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> { dragRunning=true; opened=false; true }
+                DragEvent.ACTION_DRAG_ENTERED -> true
+                DragEvent.ACTION_DRAG_LOCATION -> { highlight(resolveAt(event.x,event.y),event.x,event.y); true }
+                DragEvent.ACTION_DRAG_EXITED -> { highlight(null); true }
+                DragEvent.ACTION_DROP -> {
+                    val selected=resolveAt(event.x,event.y)
+                    highlight(selected,event.x,event.y)
+                    selected?.let { opens[it]() } ?: false
+                }
+                DragEvent.ACTION_DRAG_ENDED -> { dragRunning=false; highlight(null); onDragEnded(event.result); true }
+                else -> false
+            }
         }
         return row
     }

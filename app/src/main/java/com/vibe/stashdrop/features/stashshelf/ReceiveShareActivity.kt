@@ -1,5 +1,7 @@
 package com.vibe.stashdrop.features.stashshelf
 
+import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -7,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
+import com.vibe.stashdrop.MainActivity
 import com.vibe.stashdrop.StashDropApplication
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +42,24 @@ class ReceiveShareActivity : ComponentActivity() {
         model.start(readSharePayload(intent, packageName))
         lifecycleScope.launch {
             val result = model.result.filterNotNull().first()
-            val duration = if (result.skipped > 0 || result.saved == 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-            Toast.makeText(this@ReceiveShareActivity, result.message(), duration).show()
-            finish()
+            if (result.skipped == 0) {
+                Toast.makeText(this@ReceiveShareActivity, result.message(), Toast.LENGTH_SHORT).show()
+                finish()
+            } else {
+                // A toast can truncate partial failures on modern Android. Keep a small,
+                // dismissible receipt with actual per-reason counts; never claim a failed save.
+                val receipt = AlertDialog.Builder(this@ReceiveShareActivity)
+                    .setTitle(result.message())
+                    .setMessage(result.details() + "\n\nStashDrop did not remove the original items.")
+                    .setPositiveButton("Done") { _, _ -> finish() }
+                    .setOnCancelListener { finish() }
+                if(result.saved > 0) receipt.setNegativeButton("View shelf") { _, _ ->
+                    startActivity(Intent(this@ReceiveShareActivity, MainActivity::class.java)
+                        .putExtra(MainActivity.OPEN_SHELF, true))
+                    finish()
+                }
+                receipt.show()
+            }
         }
     }
 }

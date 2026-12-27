@@ -2,6 +2,28 @@
 
 All notable StashDrop changes are recorded here. Versions follow Semantic Versioning.
 
+## [0.9.0] - 2026-12-28
+
+### Changed
+
+- Refine edge-anchored shelf reveal and card feedback, with magnetic compatible-app target highlighting and cancellation-safe drag/drop.
+- Add pin/unpin and local Quick Preview with explicit Copy, Open and Share.
+- Reflow dashboard sections and selection controls for narrow screens and large fonts, increase key touch areas, and improve text contrast and accessible state descriptions.
+
+### Fixed
+
+- Validate incoming shared content, support ClipData, deduplicate attachments and retain readable items in partial multi-share failures.
+- Bound attachment imports, handle cancellation and improve local preview reliability.
+- Make clipboard deduplication transactional and preserve URL punctuation when stripping recognised tracking parameters.
+- Offer a short Dashboard removal Undo opportunity. No persistent Trash or backup is implied.
+
+### Notes
+
+- Opt-in clipboard auto-stash skips clips marked sensitive by the source app. Unmarked private text can still be saved; this is not exhaustive secret detection.
+- Version code 12; production package and Room schema retained. The original certificate must be verified before publication.
+- Separate debug QA package for side-by-side testing; no release key or production publication in the QA workflow.
+- Physical-device gesture, assistant eligibility and animation frame timing remain validation items.
+
 ## [0.8.0] - 2026-10-26
 
 ### Changed

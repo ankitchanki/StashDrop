@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity: ComponentActivity() {
+    companion object { const val OPEN_SHELF = "com.vibe.stashdrop.OPEN_SHELF" }
     private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         // Android stops showing the prompt after repeated denials; send the person to the app's notification settings instead.
         if(!granted && Build.VERSION.SDK_INT>=33 && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) open(notificationSettings)
@@ -87,7 +88,7 @@ class MainActivity: ComponentActivity() {
             delete={item->lifecycleScope.launch { runCatching { stashApp.repository.delete(item) }.onFailure { message=it.message ?: "Could not delete item" } }},
             share={selected,whatsapp->runCatching { VisualLensBridge.share(this,stashApp.repository,selected,whatsapp) }.onFailure { message=it.message.orEmpty() }},
             collect={item,collection->lifecycleScope.launch { runCatching { stashApp.repository.move(item,collection) }.onFailure { message=it.message ?: "Could not move item" } }},
-            deleteMany={selected->lifecycleScope.launch { runCatching { selected.forEach { stashApp.repository.delete(it) } }.onFailure { message=it.message ?: "Could not delete selection" } }},
+            deleteMany={selected->selected.forEach { stashApp.repository.delete(it) }},
             collectMany={selected,collection->lifecycleScope.launch { runCatching { selected.forEach { stashApp.repository.move(it,collection) } }.onFailure { message=it.message ?: "Could not move selection" } }},
             allowOverlay={ shizukuOr({ assistant.grantSetup() },overlaySettings) },
             allowNotifications={
@@ -103,7 +104,10 @@ class MainActivity: ComponentActivity() {
             chooseAssistant={ open(*defaultApps) },
             linkGoogle={ shizukuOr({ assistant.linkGoogle() }) },
             copyCrash={ report ->
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("StashDrop crash report",report))
+                val clip = ClipData.newPlainText("StashDrop crash report",report).apply {
+                    description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE",true) }
+                }
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
                 message="Crash report copied"
             },
             dismissCrash={ com.vibe.stashdrop.core.diagnostics.CrashReporter.clear(this); refreshSetup() },
@@ -116,7 +120,7 @@ class MainActivity: ComponentActivity() {
             val shizuku by stashApp.shizuku.state.collectAsStateWithLifecycle()
             val running by OneUiThumbDockService.running.collectAsStateWithLifecycle()
             val clipboardStatus by OneUiThumbDockService.clipboardStatus.collectAsStateWithLifecycle()
-            DashboardScreen(items,settings,shizuku,running,setup,message,clipboardStatus,actions,mediaFile=stashApp.repository::file)
+            DashboardScreen(items,settings,shizuku,running,setup,message,clipboardStatus,actions,initialTab=if(intent.getBooleanExtra(OPEN_SHELF,false)) 1 else 0,mediaFile=stashApp.repository::file)
         } }
     }
 }

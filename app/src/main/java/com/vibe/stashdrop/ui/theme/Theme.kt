@@ -4,6 +4,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.*
 import com.vibe.stashdrop.R
@@ -31,6 +32,14 @@ val AccentChoices = listOf(
     "Orange" to Color(0xFFC8461B),
 )
 fun accentColor(index: Int) = AccentChoices.getOrElse(index) { AccentChoices[0] }.second
+
+/** WCAG normal-text contrast: retain brand colour only where the tinted surface is readable. */
+fun textContrast(foreground: Color,background: Color): Float {
+    val a=foreground.luminance(); val b=background.luminance()
+    return (maxOf(a,b)+.05f)/(minOf(a,b)+.05f)
+}
+fun readableAccent(accent: Color,background: Color): Color =
+    if(textContrast(accent,background)>=4.5f) accent else Origin.Ink
 
 /** Outfit (SIL Open Font License, bundled as a variable font) for display and titles. */
 @OptIn(ExperimentalTextApi::class)

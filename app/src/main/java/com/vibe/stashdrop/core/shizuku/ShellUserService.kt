@@ -75,7 +75,7 @@ class ShellUserService : IPrivilegedService.Stub() {
         val service = clipboard()
         val method = Class.forName("android.content.IClipboard").methods.first { it.name == "getPrimaryClip" }
         val clip = method.invoke(service, *arguments(method.parameterTypes)) as? ClipData
-        clip?.getItemAt(0)?.text?.toString()?.take(100_000)
+        com.vibe.stashdrop.features.clipboard.ClipboardPrivacy.autoStashText(clip)
     }.getOrNull()
     private var remoteListener: Any? = null
     @Volatile private var callback: IClipboardCallback? = null
