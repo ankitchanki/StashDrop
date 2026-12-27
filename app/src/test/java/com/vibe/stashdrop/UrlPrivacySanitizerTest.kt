@@ -28,4 +28,9 @@ class UrlPrivacySanitizerTest {
     @Test fun keepsNonTrackingQueryValues() {
         assertEquals("https://a.com/?query=utm_source&signal=si",UrlPrivacySanitizer.clean("https://a.com/?query=utm_source&signal=si"))
     }
+    @Test(timeout = 5000) fun handlesLongUnmatchedPunctuationInLinearTime() {
+        val tail = ")".repeat(80_000)
+        assertEquals("https://a.com/" + tail, UrlPrivacySanitizer.cleanText("https://a.com/?utm_source=x" + tail))
+        assertEquals("https://a.com/wiki/(one)]]).", UrlPrivacySanitizer.cleanText("https://a.com/wiki/(one)?utm_source=x]])."))
+    }
 }

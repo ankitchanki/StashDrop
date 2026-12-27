@@ -24,16 +24,19 @@ object UrlPrivacySanitizer {
     }
     fun cleanText(text: String): String = Regex("https?://[^\\s<>]+", RegexOption.IGNORE_CASE)
         .replace(text) { match ->
-            var url = match.value
-            var suffix = ""
-            while (url.isNotEmpty()) {
-                val last = url.last()
-                val punctuation = last in ".,!?;:"
-                val unmatched = (last == ')' && url.count { it == ')' } > url.count { it == '(' }) ||
-                    (last == ']' && url.count { it == ']' } > url.count { it == '[' })
-                if (!punctuation && !unmatched) break
-                suffix = last + suffix; url = url.dropLast(1)
+            val value = match.value
+            var end = value.length
+            var excessParens = value.count { it == ')' } - value.count { it == '(' }
+            var excessBrackets = value.count { it == ']' } - value.count { it == '[' }
+            while (end > 0) {
+                val last = value[end - 1]
+                when {
+                    last in ".,!?;:" -> end--
+                    last == ')' && excessParens > 0 -> { end--; excessParens-- }
+                    last == ']' && excessBrackets > 0 -> { end--; excessBrackets-- }
+                    else -> break
+                }
             }
-            clean(url) + suffix
+            clean(value.substring(0, end)) + value.substring(end)
         }
 }

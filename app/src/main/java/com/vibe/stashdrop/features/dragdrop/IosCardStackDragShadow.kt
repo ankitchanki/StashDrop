@@ -11,7 +11,7 @@ class IosCardStackDragShadow(view: View, items: List<StashItemEntity>, repositor
     private val count=items.size
     private val thumbnails=items.take(3).map { item ->
         repository.file(item)?.takeIf { item.mimeType.startsWith("image/") }?.let { file ->
-            BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply { inSampleSize=8 })
+            com.vibe.stashdrop.ui.shelf.ShelfThumbnails.cached(file,item.mimeType)
         }
     }
     override fun onProvideShadowMetrics(size: Point, touch: Point) { size.set(width,height); touch.set(width/2,(height*.72f).toInt()) }

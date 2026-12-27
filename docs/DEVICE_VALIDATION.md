@@ -55,3 +55,28 @@ A local ADB connection on the Windows laptop is not automatically reachable from
 - Check Home logo/name, tagline removal and floating pill navigation. Open interaction settings immediately; one transparent strip toggle and native assistant settings link replace the four gesture choices.
 - Start central upward swipe above navigation. Verify no persistent marker drawings, keyboard/lock hiding, Google behavior and actual launch latency. Test native corner gestures through OEM settings; do not assume Pixel support on POCO.
 - Drag a photo, mixed selection and text: only compatible installed targets appear, hover enlarges icons, drop opens the selected composer with correct content. Cancel/unsupported drop keeps items. Ensure strip vanishes after completion, lock and stop. Sending remains a user action in the receiving app.
+
+
+## Isolated QA APK (test branch only)
+
+A push to a `qa/stashdrop-*` branch runs the debug-only QA workflow. It does not read release-signing
+secrets, build production artifacts, publish releases, or push tags. To build locally with the Android
+SDK and Java installed, run:
+
+```sh
+./gradlew -PstashdropQa=true :app:assembleDebug :app:testDebugUnitTest :app:verifyPaparazziDebug :app:lintDebug
+```
+
+The APK is labelled **StashDrop QA** and uses package `com.vibe.stashdrop.qatest`. It installs next to
+the original signed package, with separate private shelf data, app permissions and provider authorities.
+Do not uninstall the official app or replace its production signing key. Normal debug/release builds
+without this property keep their package unchanged. The optional QA property rejects production
+release builds.
+
+- Install the QA APK next to a stable release. Confirm both launcher entries and that adding a dummy item to QA does not change the stable shelf.
+- Enable QA overlay/Shizuku access only by an explicit action; stop the stable dock before starting QA to avoid two overlaid handles. Verify setup grants target `.qatest`, not the stable app.
+- If testing digital assistant routing, record the previous assistant first. Android has one system assistant: switching it is a device-wide setting, even for QA. Restore the previous assistant after the test.
+- Use non-sensitive sample text, photos and files to test shares, deletion, clipboard opt-in and previews; inspect logs before sharing.
+- Test dock opening/closing, edge gestures, drag cancel/release, keyboard, rotation, lock/unlock, app restart and notification-stop both with and without Shizuku. Check gesture navigation and three-button navigation separately.
+- Confirm reduced/system-disabled animations, touch latency, frame pacing and memory use on a physical device. A static Paparazzi screenshot can confirm a settled layout, not real-frame animation smoothness.
+- Before accepting intended visual changes, inspect any candidate Paparazzi screenshots from CI; never overwrite visual baselines merely to make verification pass.

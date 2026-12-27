@@ -6,6 +6,9 @@ plugins {
     id("org.jetbrains.kotlin.kapt")
 }
 
+// Opt-in only: a QA APK installs beside the original signed release.
+val qaBuild = providers.gradleProperty("stashdropQa").map { it.toBooleanStrict() }.orElse(false).get()
+
 val releaseSigningNames = listOf(
     "STASHDROP_RELEASE_KEYSTORE", "STASHDROP_RELEASE_KEY_ALIAS",
     "STASHDROP_RELEASE_STORE_PASSWORD", "STASHDROP_RELEASE_KEY_PASSWORD"
@@ -24,7 +27,7 @@ android {
         versionName = "0.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildFeatures { compose = true; aidl = true }
+    buildFeatures { compose = true; aidl = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     if (hasReleaseSigning) {
@@ -39,6 +42,13 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (qaBuild) {
+                applicationIdSuffix = ".qatest"
+                versionNameSuffix = "-qa"
+                resValue("string", "app_name", "StashDrop QA")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -79,6 +89,7 @@ dependencies {
 
 val requireReleaseSigning by tasks.registering {
     doLast {
+        check(!qaBuild) { "A QA build must not build or sign production release artifacts." }
         val missing = releaseSigningNames.filter { releaseSigningValues[it].isNullOrBlank() }
         check(missing.isEmpty()) { "Release signing is required. Missing environment variable names: ${missing.joinToString()}. See docs/RELEASING.md." }
         check(file(releaseSigningValues.getValue("STASHDROP_RELEASE_KEYSTORE")!!).isFile) { "Release keystore file does not exist." }

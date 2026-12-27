@@ -1,31 +1,46 @@
 package com.vibe.stashdrop.features.stashshelf
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import com.vibe.stashdrop.stashApp
+import androidx.lifecycle.viewModelScope
+import com.vibe.stashdrop.StashDropApplication
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Retain an in-flight import over configuration changes; don't re-run the share on rotation. */
+internal class ShareImportViewModel(application: android.app.Application) : AndroidViewModel(application) {
+    private var started = false
+    private val mutableResult = MutableStateFlow<ShareImportResult?>(null)
+    val result = mutableResult.asStateFlow()
+
+    fun start(payload: SharePayload) {
+        if (started) return
+        started = true
+        val repository = getApplication<StashDropApplication>().repository
+        viewModelScope.launch {
+            mutableResult.value = importShare(payload,
+                saveText = { repository.addText(it) },
+                saveUri = { repository.importUri(it) })
+        }
+    }
+}
 
 class ReceiveShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val model = ViewModelProvider(this)[ShareImportViewModel::class.java]
+        model.start(readSharePayload(intent, packageName))
         lifecycleScope.launch {
-            runCatching {
-                intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { stashApp.repository.addText(it) }
-                val uris = mutableListOf<Uri>()
-                if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-                    @Suppress("DEPRECATION") val values = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                    uris.addAll(values.orEmpty())
-                } else {
-                    @Suppress("DEPRECATION") val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-                    uri?.let(uris::add)
-                }
-                uris.distinct().take(30).forEach { stashApp.repository.importUri(it) }
-            }.onSuccess { Toast.makeText(this@ReceiveShareActivity, "Saved to your shelf", Toast.LENGTH_SHORT).show() }
-                .onFailure { Toast.makeText(this@ReceiveShareActivity, it.message, Toast.LENGTH_LONG).show() }
+            val result = model.result.filterNotNull().first()
+            val duration = if (result.skipped > 0 || result.saved == 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+            Toast.makeText(this@ReceiveShareActivity, result.message(), duration).show()
             finish()
         }
     }

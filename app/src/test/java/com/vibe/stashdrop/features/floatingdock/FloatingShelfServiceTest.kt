@@ -130,6 +130,23 @@ class FloatingShelfServiceTest {
         assertNoErrors();controller.destroy();idle()
     }
 
+    @Test @Config(sdk=[35]) fun screenOffDuringSearchKeepsOverlaysHidden() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val controller=startService()
+        controller.withIntent(android.content.Intent().setAction(OneUiThumbDockService.SEARCH)).startCommand(0,2)
+        idle(50)
+        context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_SCREEN_OFF))
+        idle(3000)
+        assertTrue("Search completion must not resurrect the dock on the lock screen",dock().visibility!=View.VISIBLE)
+        assertTrue("No visible decorative overlay while locked",views().filter {
+            (it.layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE!=0
+        }.none { it.visibility==View.VISIBLE })
+        context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_USER_PRESENT))
+        idle()
+        assertTrue("Unlock restores the single handle",dock().visibility==View.VISIBLE)
+        assertNoErrors();controller.destroy();idle()
+    }
+
     @Test @Config(sdk=[35]) fun stoppingDuringSearchCannotRecreateGestureWindows() {
         ShadowSettings.setCanDrawOverlays(true)
         val controller=startService()

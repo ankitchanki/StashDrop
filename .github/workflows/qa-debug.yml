@@ -1,0 +1,70 @@
+name: Isolated StashDrop QA APK
+
+on:
+  push:
+    branches: ["qa/stashdrop-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+      - name: Build isolated debug APK and run unit tests and lint
+        run: ./gradlew -PstashdropQa=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Verify existing visual baselines
+        id: visual_verify
+        run: ./gradlew -PstashdropQa=true :app:verifyPaparazziDebug
+      - name: Verify QA package, provider authorities, and debug signing
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          SDK="$ANDROID_HOME/build-tools/35.0.0"
+          "$SDK/aapt" dump badging "$APK" > qa-badging.txt
+          "$SDK/aapt" dump xmltree "$APK" AndroidManifest.xml > qa-manifest.txt
+          grep -F "package: name='com.vibe.stashdrop.qatest'" qa-badging.txt
+          grep -E "versionName='[^']+-qa'" qa-badging.txt
+          grep -F "application-label:'StashDrop QA'" qa-badging.txt
+          grep -F '"com.vibe.stashdrop.qatest.files"' qa-manifest.txt
+          grep -F '"com.vibe.stashdrop.qatest.shizuku"' qa-manifest.txt
+          grep -F '"com.vibe.stashdrop.features.circletosearch.AssistActivity"' qa-manifest.txt
+          ! grep -F '"com.vibe.stashdrop.files"' qa-manifest.txt
+          ! grep -F '"com.vibe.stashdrop.shizuku"' qa-manifest.txt
+          "$SDK/apksigner" verify --verbose --print-certs "$APK" > qa-signing.txt
+          grep -F 'CN=Android Debug' qa-signing.txt
+          mkdir -p qa-dist
+          cp "$APK" qa-dist/StashDrop-QA.apk
+          (cd qa-dist && sha256sum StashDrop-QA.apk > SHA256SUMS.txt)
+          cp qa-{badging,manifest,signing}.txt qa-dist/
+      - name: Upload verified debug-only artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StashDrop-isolated-QA
+          path: qa-dist/
+          if-no-files-found: error
+      - name: Record candidate screenshots for deliberate visual review
+        if: failure() && steps.visual_verify.outcome == 'failure'
+        run: ./gradlew -PstashdropQa=true :app:recordPaparazziDebug
+      - name: Upload quality reports and screenshot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: StashDrop-QA-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+            app/src/test/snapshots/images/
+          if-no-files-found: ignore

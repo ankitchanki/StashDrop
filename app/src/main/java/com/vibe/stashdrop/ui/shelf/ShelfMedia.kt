@@ -34,6 +34,8 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private val thumbnailDispatcher = Dispatchers.IO.limitedParallelism(2)
+
 internal object ShelfThumbnails {
     private val cache=object: LruCache<String,Bitmap>(12*1024*1024) {
         override fun sizeOf(key: String,value: Bitmap)=value.allocationByteCount
@@ -99,7 +101,7 @@ fun ShelfMediaThumbnail(item: StashItemEntity,file: File?,modifier: Modifier=Mod
     LaunchedEffect(item.id,file?.absolutePath,item.mimeType,visible) {
         bitmap=when {
             !media || file==null || visible==false -> null
-            visible==true -> ShelfThumbnails.cached(file,item.mimeType) ?: withContext(Dispatchers.IO) { ShelfThumbnails.load(file,item.mimeType) }
+            visible==true -> ShelfThumbnails.cached(file,item.mimeType) ?: withContext(thumbnailDispatcher) { ShelfThumbnails.load(file,item.mimeType) }
             else -> ShelfThumbnails.cached(file,item.mimeType)
         }
     }

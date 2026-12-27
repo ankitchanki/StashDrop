@@ -31,7 +31,7 @@ import com.vibe.stashdrop.ui.theme.*
 @Composable
 fun IosFanOutStashSheet(items: List<StashItemEntity>, repository: StashRepository, onDismiss: ()->Unit, onSearch: ()->Unit,
     onShare: (List<StashItemEntity>,Boolean)->Unit, onDelete: (StashItemEntity)->Unit,
-    onGlobalDrag: (View,List<StashItemEntity>)->Unit, compact: Boolean=false) {
+    onGlobalDrag: (View,List<StashItemEntity>)->Unit, compact: Boolean=false, fromLeft: Boolean=false) {
     var filter by remember { mutableStateOf(ShelfCategory.ALL) }
     val visible=items.filter { filter.matches(it) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -45,10 +45,17 @@ fun IosFanOutStashSheet(items: List<StashItemEntity>, repository: StashRepositor
     var dragVelocity by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val tracker=remember { androidx.compose.ui.input.pointer.util.VelocityTracker() }
     val inspection = androidx.compose.ui.platform.LocalInspectionMode.current
-    val reveal=remember { Animatable(if (inspection) 0f else 28f) }
-    LaunchedEffect(Unit) { if (!inspection) reveal.animateTo(0f,IosSpringSpecs.liquid()) }
+    // The compact panel blooms inward from the actual handle edge instead of sliding
+    // upwards from nowhere. Use dp geometry and a draw-layer transform rather than layout.
+    val reveal=remember(compact,fromLeft,inspection) { Animatable(if (inspection) 1f else 0f) }
+    LaunchedEffect(reveal) { if (!inspection) reveal.animateTo(1f,IosSpringSpecs.reveal()) }
     Box(Modifier.fillMaxSize().then(if(compact) Modifier else Modifier.background(Color.Black.copy(alpha=.24f)).clickable(onClick=onDismiss)),contentAlignment=Alignment.BottomCenter) {
-        Surface(Modifier.fillMaxWidth().fillMaxHeight(if(compact) 1f else .60f).graphicsLayer { translationY=reveal.value }.clickable(interactionSource=null,indication=null) {},
+        Surface(Modifier.fillMaxWidth().fillMaxHeight(if(compact) 1f else .60f).graphicsLayer {
+            val frame=shelfRevealFrame(reveal.value,compact,fromLeft)
+            alpha=frame.alpha; scaleX=frame.scale; scaleY=frame.scale
+            translationX=frame.translationXDp*density; translationY=frame.translationYDp*density
+            transformOrigin=TransformOrigin(frame.pivotX,frame.pivotY)
+        }.clickable(interactionSource=null,indication=null) {},
             shape=RoundedCornerShape(28.dp),color=Origin.Ground,shadowElevation=if(compact) 0.dp else 12.dp) {
             Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {

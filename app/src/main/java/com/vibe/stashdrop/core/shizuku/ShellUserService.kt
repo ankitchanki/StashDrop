@@ -2,13 +2,16 @@ package com.vibe.stashdrop.core.shizuku
 
 import android.content.ClipData
 import android.os.*
+import com.vibe.stashdrop.BuildConfig
 import com.vibe.stashdrop.core.hiddenapi.HiddenApiBypassInitializer
 
 /** Runs under Shizuku's shell identity. No caller-supplied shell commands are accepted. */
 class ShellUserService : IPrivilegedService.Stub() {
     companion object {
-        const val OWN_PACKAGE = "com.vibe.stashdrop"
-        const val ASSIST_ACTIVITY = "$OWN_PACKAGE/$OWN_PACKAGE.features.circletosearch.AssistActivity"
+        // The installed package can have a build suffix; Kotlin class names do not.
+        const val OWN_PACKAGE = BuildConfig.APPLICATION_ID
+        private const val ASSIST_ACTIVITY_CLASS = "com.vibe.stashdrop.features.circletosearch.AssistActivity"
+        const val ASSIST_ACTIVITY = "$OWN_PACKAGE/$ASSIST_ACTIVITY_CLASS"
     }
     init { HiddenApiBypassInitializer.initialize() }
     private fun command(vararg args: String): String {

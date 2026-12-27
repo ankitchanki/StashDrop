@@ -72,13 +72,25 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
     private var snapJob: Job?=null
     private var receiverRegistered=false
     private var shuttingDown=false
+    private var screenSuspended=false
+    private fun canShowOverlay(): Boolean = !shuttingDown && !screenSuspended &&
+        getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked
     private val screenState=object: BroadcastReceiver() {
         override fun onReceive(context: Context,intent: Intent) = safely("Screen change") {
             if(intent.action==Intent.ACTION_SCREEN_OFF) {
-                hideSheet(); bar.close(); dock.visibility=View.INVISIBLE; wave.visibility=View.INVISIBLE
+                screenSuspended=true
+                searchJob?.cancel(); waveJob?.cancel(); snapJob?.cancel()
+                hideSheet(); idleJob?.cancel(); bar.close()
+                dragged=Offset.Zero; dragFromLeft=null; lastDragTime=0L
+                dismissShown=false; dismissHot=false; dismiss?.visibility=View.GONE
+                dock.visibility=View.INVISIBLE; wave.visibility=View.GONE
             } else if(intent.action==Intent.ACTION_USER_PRESENT ||
                 (intent.action==Intent.ACTION_SCREEN_ON && !getSystemService(KeyguardManager::class.java).isKeyguardLocked)) {
-                dock.visibility=View.VISIBLE; wave.visibility=View.GONE; configureBar(); schedulePeek()
+                screenSuspended=false
+                dock.visibility=if(canShowOverlay()) View.VISIBLE else View.INVISIBLE
+                wave.visibility=View.GONE; configureBar()
+                if(canShowOverlay()) schedulePeek()
             }
         }
     }
@@ -164,6 +176,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
             dismiss=compose().apply { setContent { DismissTarget(dismissShown,dismissHot) } }
             dismiss?.visibility=View.GONE
             windows.addView(dismiss,params(-1,(170*density).toInt(),false).apply { gravity=Gravity.BOTTOM })
+            dock.visibility=if(canShowOverlay()) View.VISIBLE else View.INVISIBLE
             windows.addView(dock,dockParams)
             fun excludeBack(view: View) {
                 view.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ ->
@@ -186,7 +199,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
                 IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) },
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
             receiverRegistered=true
-            running.value=true; schedulePeek()
+            running.value=true; if(canShowOverlay()) schedulePeek()
         } catch(e: Exception) { toast(e.message ?: "Overlay unavailable"); stopSelf() }
     }
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
@@ -198,13 +211,12 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
     private fun configureBar() {
         if(shuttingDown || !::bar.isInitialized) return
         if(!Settings.canDrawOverlays(this)) { bar.close(); stopSelf(); return }
-        val locked=getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        if(settings.gesturesEnabled && !locked) bar.attach(GestureSettings(swipe=true)) else bar.close()
+        if(settings.gesturesEnabled && canShowOverlay()) bar.attach(GestureSettings(swipe=true)) else bar.close()
     }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); configureBar(); if(::dock.isInitialized) endDockDrag() }
     private fun toast(text: String) { Toast.makeText(this,text,Toast.LENGTH_LONG).show() }
     private fun launchSearch() {
-        if(searchJob?.isActive==true) return
+        if(!canShowOverlay() || searchJob?.isActive==true) return
         haptics.confirm(); hideSheet(); idleJob?.cancel()
         searchJob=lifecycleScope.launch(ui) {
             try {
@@ -220,7 +232,15 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
                 if(google) delay(900) // Keep the bubble out of Google's screenshot.
             } catch(e: CancellationException) { throw e
             } catch(e: Exception) { report("Circle to Search",e) }
-            finally { dock.visibility=View.VISIBLE; wave.visibility=View.GONE; configureBar(); schedulePeek() }
+            finally {
+                // Search may be canceled while the screen turns off or the service is destroyed.
+                // Never resurrect the floating handle (or gesture strip) on the lock screen.
+                if(!shuttingDown) {
+                    dock.visibility=if(canShowOverlay()) View.VISIBLE else View.INVISIBLE
+                    wave.visibility=View.GONE; configureBar()
+                    if(canShowOverlay()) schedulePeek()
+                }
+            }
         }
     }
     private fun dragDock(amount: Offset, fromLeft: Boolean=left) {
@@ -285,6 +305,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
         } }
     }
     private fun showSheet(fromLeft: Boolean=left) {
+        if(!canShowOverlay()) return
         if(peeked) { peeked=false; springX(if(left) 0 else resources.displayMetrics.widthPixels-dockParams.width) }
         idleJob?.cancel(); if(sheet!=null) { hideSheet(); return }
         val root=compose()
@@ -305,7 +326,7 @@ class OneUiThumbDockService: LifecycleService(), SavedStateRegistryOwner, ViewMo
         root.setContent { StashDropTheme(settings.accent) { IosFanOutStashSheet(stash,stashApp.repository,::hideSheet,{ safely("Circle to Search",::launchSearch) },
             {items,whatsapp->runCatching { VisualLensBridge.share(this,stashApp.repository,items,whatsapp); hideSheet() }.onFailure { toast(it.message.orEmpty()) }},
             {item->lifecycleScope.launch(ui) { stashApp.repository.delete(item) }},
-            {view,items->safely("Dragging cards") { startGlobalDrag(host,view,items) }},compact=true) } }
+            {view,items->safely("Dragging cards") { startGlobalDrag(host,view,items) }},compact=true,fromLeft=fromLeft) } }
         val metrics=resources.displayMetrics
         val panelWidth=minOf((296*density).toInt(),(metrics.widthPixels*.78f).toInt())
         val panelHeight=minOf((420*density).toInt(),(metrics.heightPixels*.58f).toInt())
